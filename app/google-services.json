@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "891319916035",
+    "project_id": "family-steps-dede6",
+    "storage_bucket": "family-steps-dede6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:891319916035:android:b0c6c1bab9926a89dd2036",
+        "android_client_info": {
+          "package_name": "com.shakhov.familysteps"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBiCQHcah8vog6D-hmwc_f4WaaTwfhz1tk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

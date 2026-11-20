@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(fid) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid));
+    }
+    function familyExists(fid) {
+      return exists(/databases/$(database)/documents/families/$(fid));
+    }
+
+    // Семья: код из 6 символов — это и есть ключ входа.
+    match /families/{fid} {
+      allow get: if signedIn();
+      allow create: if signedIn() && fid.size() == 6
+        && request.resource.data.createdBy == request.auth.uid;
+      allow list, update, delete: if false;
+
+      // Участник пишет только себя, читать могут только члены этой семьи.
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        allow create, update: if signedIn() && request.auth.uid == uid && familyExists(fid);
+        allow delete: if signedIn() && request.auth.uid == uid;
+
+        match /days/{day} {
+          allow read: if isMember(fid);
+          allow write: if signedIn() && request.auth.uid == uid && familyExists(fid);
+        }
+      }
+    }
+  }
+}

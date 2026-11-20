@@ -1,0 +1,118 @@
+package com.shakhov.familysteps.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.shakhov.familysteps.BuildConfigInfo
+import com.shakhov.familysteps.data.Prefs
+import com.shakhov.familysteps.data.ShiftType
+import com.shakhov.familysteps.sync.FamilySync
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen() {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ver by remember { mutableIntStateOf(0) }
+    var name by remember { mutableStateOf(Prefs.name(c)) }
+    var goal by remember { mutableStateOf(Prefs.goal(c).toString()) }
+    var stride by remember { mutableStateOf(Prefs.strideCm(c).toString()) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    @Suppress("UNUSED_VARIABLE") val v = ver
+
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ScreenTitle("Настройки")
+
+        Section("Профиль") {
+            OutlinedTextField(name, { name = it; Prefs.setName(c, it) }, label = { Text("Имя") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(goal, { s ->
+                goal = s.filter { it.isDigit() }.take(5)
+                goal.toIntOrNull()?.let { Prefs.setGoal(c, it) }
+            }, label = { Text("Цель шагов в день") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(stride, { s ->
+                stride = s.filter { it.isDigit() }.take(3)
+                stride.toIntOrNull()?.let { Prefs.setStrideCm(c, it) }
+            }, label = { Text("Длина шага, см") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            Hint("Взрослый ≈ 70–80 см, ребёнок 7 лет ≈ 45–50 см. Нужно для км пешком.")
+        }
+
+        val fid = Prefs.familyId(c)
+        if (fid == null) {
+            Label("Семья")
+            FamilyJoin(onJoined = { ver++ })
+        } else Section("Семья") {
+            StatRow("Код семьи", fid)
+            OutlinedButton(onClick = { confirmLeave = true }) { Text("Выйти из семьи") }
+        }
+
+        Section("Смены") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Учёт смен", style = MaterialTheme.typography.bodyLarge)
+                    Hint("Делит шаги на «работа» и «дома»")
+                }
+                Switch(Prefs.shiftsEnabled(c), { Prefs.setShiftsEnabled(c, it); ver++ })
+            }
+            if (Prefs.shiftsEnabled(c)) {
+                ShiftType.entries.filter { it != ShiftType.OFF }.forEach { t ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${t.label}: начало", Modifier.weight(1f))
+                        TextButton(onClick = { Prefs.setShiftStart(c, t, Prefs.shiftStart(c, t) - 1); ver++ }) { Text("−") }
+                        Text(String.format("%02d:00", Prefs.shiftStart(c, t)), style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { Prefs.setShiftStart(c, t, Prefs.shiftStart(c, t) + 1); ver++ }) { Text("+") }
+                    }
+                }
+                Hint("Смена 8 часов, «+4 часа» включается на экране «Сегодня».")
+            }
+        }
+
+        PermissionsBlock()
+
+        Hint("Версия ${BuildConfigInfo.version(c)}")
+    }
+
+    if (confirmLeave) AlertDialog(
+        onDismissRequest = { confirmLeave = false },
+        title = { Text("Выйти из семьи?") },
+        text = { Text("Твои данные перестанут быть видны семье. Вернуться можно по коду.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmLeave = false
+                scope.launch { runCatching { FamilySync.leave(c) }; ver++ }
+            }) { Text("Выйти") }
+        },
+        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Отмена") } }
+    )
+}
