@@ -66,7 +66,7 @@ fun TodayScreen() {
         if (Prefs.shiftsEnabled(c)) ShiftBlock(date, d, tick)
 
         Section("По часам") {
-            HourBars(d.hSteps, if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
+            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
         }
     }
 }

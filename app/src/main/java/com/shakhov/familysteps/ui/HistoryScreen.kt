@@ -77,7 +77,7 @@ private fun DayDetail(date: String, onBack: () -> Unit) {
         DayStats(d, Prefs.strideCm(c))
         if (Prefs.shiftsEnabled(c)) ShiftBlock(date, d, 0)
         Section("По часам") {
-            HourBars(d.hSteps, if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
+            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
         }
     }
 }

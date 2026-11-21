@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,14 +46,15 @@ fun Ring(progress: Float, size: Dp, content: @Composable () -> Unit) {
 fun HourBars(values: IntArray, work: BooleanArray? = null, modifier: Modifier = Modifier) {
     val base = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
-    val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(80.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(80.dp).clipToBounds()) {
+            // максимум считаем в момент рисования: массив обновляется на лету
+            val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
             val n = 24
             val gap = 3.dp.toPx()
             val bw = (size.width - gap * (n - 1)) / n
             for (i in 0 until n) {
-                val h = (values[i].toFloat() / max) * size.height
+                val h = ((values[i].toFloat() / max) * size.height).coerceAtMost(size.height)
                 val x = i * (bw + gap)
                 drawRoundRect(empty, Offset(x, size.height - 2.dp.toPx()), Size(bw, 2.dp.toPx()), CornerRadius(2f))
                 if (h > 0) {
@@ -75,9 +77,9 @@ fun DayBars(values: List<Int>, labels: List<String>, goal: Int, modifier: Modifi
     val base = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     val line = MaterialTheme.colorScheme.outline
-    val max = maxOf(values.maxOrNull() ?: 0, goal).coerceAtLeast(1)
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(120.dp).clipToBounds()) {
+            val max = maxOf(values.maxOrNull() ?: 0, goal).coerceAtLeast(1)
             val n = values.size.coerceAtLeast(1)
             val gap = 6.dp.toPx()
             val bw = (size.width - gap * (n - 1)) / n
