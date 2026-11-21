@@ -40,6 +40,13 @@ object Shifts {
     }
 
     private fun mark(c: Context, date: String, mask: BooleanArray, offset: Int) {
+        // есть график из «Зарплаты» — берём смену оттуда
+        if (Plan.typeFor(c, date) != null) {
+            val p = Plan.forDate(c, date) ?: return
+            val st = p.start.toInt()
+            for (h in st until st + p.hours) { val idx = h + offset; if (idx in 0..23) mask[idx] = true }
+            return
+        }
         val t = Prefs.shiftFor(c, date)
         if (t == ShiftType.OFF) return
         val start = Prefs.shiftStart(c, t)

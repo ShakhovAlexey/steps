@@ -35,6 +35,7 @@ import com.shakhov.familysteps.tracking.Presence
 import com.shakhov.familysteps.data.Place
 import com.shakhov.familysteps.data.Visit
 import com.shakhov.familysteps.data.Work
+import com.shakhov.familysteps.data.Plan
 import com.shakhov.familysteps.update.Updater
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -128,7 +129,14 @@ fun ShiftBlock(date: String, d: DayData, refresh: Int) {
     val cur = remember(ver, date) { Prefs.shiftFor(c, date) }
     val extra = remember(ver, date) { Prefs.extraFor(c, date) }
     val split = remember(ver, refresh, date) { Shifts.split(c, d) }
+    val planType = remember(refresh, date) { Plan.typeFor(c, date) }
     Section("Работа") {
+        if (planType != null) {
+            val sp = Plan.spec(planType)
+            StatRow("По графику", Plan.label(planType),
+                sp?.let { val h = it.start.toInt(); val m = ((it.start - h) * 60).toInt(); val e = (h + it.hours) % 24
+                    "%02d:%02d–%02d:%02d".format(h, m, e, m) })
+        }
         if (geo) {
             val dayStart = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val now = System.currentTimeMillis()
@@ -152,13 +160,18 @@ fun ShiftBlock(date: String, d: DayData, refresh: Int) {
             }
             StatRow("Шагов на работе", Fmt.steps(split.workSteps))
             StatRow("Шагов вне работы", Fmt.steps(split.homeSteps))
-            Text(
+            StatRow("Часов за месяц", "${remember(refresh) { Work.monthHours(c) }} ч", "из ${Work.MONTH_LIMIT}")
+            if (planType == null) Text(
                 if (manual) "Скрыть ручной выбор" else "Изменить смену вручную",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable { manual = !manual }
             )
         }
-        if (!geo || manual) {
+        if (planType != null && !geo) {
+            StatRow("Шагов на работе", Fmt.steps(split.workSteps))
+            StatRow("Шагов вне работы", Fmt.steps(split.homeSteps))
+        }
+        if (planType == null && (!geo || manual)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ShiftType.entries.forEach { t ->
                     FilterChip(

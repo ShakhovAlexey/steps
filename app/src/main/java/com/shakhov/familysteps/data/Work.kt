@@ -19,6 +19,19 @@ object Work {
     }
 
     private const val GAP_MS = 30 * 60_000L
+    const val MONTH_LIMIT = 240
+
+    /** Фактические часы за текущий месяц. */
+    fun monthHours(c: Context): Int {
+        val ym = java.time.YearMonth.now()
+        return sessions(c, ym.atDay(1).toString(), LocalDate.now().toString()).sumOf { it.hours }
+    }
+
+    /** Часы по графику за текущий месяц (весь месяц). */
+    fun monthPlanHours(c: Context): Int {
+        val ym = java.time.YearMonth.now()
+        return (1..ym.lengthOfMonth()).sumOf { Plan.forDate(c, ym.atDay(it).toString())?.hours ?: 0 }
+    }
 
     /** Сессии, начавшиеся с from по to включительно (даты yyyy-MM-dd). */
     fun sessions(c: Context, from: String, to: String): List<Session> {
@@ -45,7 +58,7 @@ object Work {
         for (s in sessions(c, today.minusDays(1).toString(), today.toString())) {
             if (s.ms < 4 * 3_600_000L) continue
             val date = s.date
-            if (Prefs.shiftManual(c, date)) continue
+            if (Prefs.shiftManual(c, date) || Plan.typeFor(c, date) != null) continue
             val startH = DayStore.hourOf(s.start) + (s.start / 60_000 % 60) / 60.0
             val best = ShiftType.entries.filter { it != ShiftType.OFF }.minByOrNull { t ->
                 val d = abs(startH - Prefs.shiftStart(c, t)); minOf(d, 24 - d)

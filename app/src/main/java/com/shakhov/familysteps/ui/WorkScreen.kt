@@ -16,19 +16,22 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.shakhov.familysteps.data.Prefs
-import com.shakhov.familysteps.data.ShiftType
+import com.shakhov.familysteps.data.Plan
 import com.shakhov.familysteps.data.Work
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,30 +42,31 @@ import java.util.Locale
 
 const val SALARY_URL = "https://shakhovalexey.github.io/salary/"
 
-/** Часы на работе за месяц (по геолокации «Работа») и передача в калькулятор ЗП. */
+/** Часы на работе: график из «Зарплаты» против факта по геолокации. */
 @Composable
 fun WorkScreen(onBack: () -> Unit) {
     val c = LocalContext.current
     BackHandler(onBack = onBack)
     var offset by remember { mutableLongStateOf(0L) }
+    var ver by remember { mutableIntStateOf(0) }
     val ym = YearMonth.now().minusMonths(offset)
     val from = ym.atDay(1).toString()
     val to = minOf(ym.atEndOfMonth(), LocalDate.now()).toString()
-    val sessions = remember(offset) { Work.sessions(c, from, to) }
-    val total = sessions.sumOf { it.hours }
+    val sessions = remember(offset, ver) { Work.sessions(c, from, to) }
+    val diffs = sessions.filter { Plan.differs(c, it) }
+    val factHours = sessions.sumOf { it.hours }
+    val planHours = remember(offset, ver) { (1..ym.lengthOfMonth()).sumOf { Plan.forDate(c, ym.atDay(it).toString())?.hours ?: 0 } }
+    val hasPlan = remember(ver) { Plan.hasAny(c) }
 
-    fun export(): String {
+    fun export(list: List<Work.Session>): String {
         val arr = JSONArray()
-        sessions.forEach { s ->
-            val t = Prefs.shiftFor(c, s.date)
+        list.forEach { s ->
             arr.put(JSONObject().apply {
-                put("date", s.date)
-                put("shift", if (t == ShiftType.OFF) JSONObject.NULL else t.name.lowercase())
-                put("hours", s.hours)
+                put("date", s.date); put("hours", s.hours)
                 put("start", Fmt.time(s.start)); put("end", Fmt.time(s.end))
             })
         }
-        return JSONObject().apply { put("source", "steps"); put("month", ym.toString()); put("sessions", arr) }.toString()
+        return JSONObject().apply { put("source", "steps"); put("diff", true); put("sessions", arr) }.toString()
     }
 
     Column(
@@ -71,39 +75,64 @@ fun WorkScreen(onBack: () -> Unit) {
     ) {
         TextButton(onClick = onBack) { Text("← Назад") }
         val title = ym.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale("ru")).replaceFirstChar { it.uppercase() } + " ${ym.year}"
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { offset++ }) { Text("‹") }
-            Column(Modifier.weight(1f)) { ScreenTitle(title, "Всего: $total ч · смен: ${sessions.size}") }
+            Column(Modifier.weight(1f)) { ScreenTitle(title) }
             TextButton(onClick = { if (offset > 0) offset-- }, enabled = offset > 0) { Text("›") }
         }
+
         Section {
+            StatRow("По факту", "$factHours ч", "из ${Work.MONTH_LIMIT} ч в месяц")
+            LinearProgressIndicator(
+                progress = { (factHours / Work.MONTH_LIMIT.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(), drawStopIndicator = {}
+            )
+            if (hasPlan) StatRow("По графику", "$planHours ч", "весь месяц")
+        }
+
+        if (!hasPlan) Section {
+            Text("Нет графика из «Зарплаты»", style = MaterialTheme.typography.titleMedium)
+            Hint("В «Зарплате»: Настройки → «График → «Шаги»» → выбери «Шаги». Или скопируй там и нажми «Вставить график» ниже.")
+        }
+
+        Section("Смены") {
             if (sessions.isEmpty()) Hint("Нет данных. Нужно место «Работа» и геолокация «Разрешить всегда».")
             sessions.forEach { s ->
-                val t = Prefs.shiftFor(c, s.date)
+                val plan = Plan.typeFor(c, s.date)
+                val fact = Plan.classify(s)
+                val bad = Plan.differs(c, s)
                 StatRow(
-                    Fmt.dayTitle(s.date),
+                    (if (bad) "⚠ " else "") + Fmt.dayTitle(s.date),
                     "${s.hours} ч",
-                    "${if (t != ShiftType.OFF) t.label + " · " else ""}${Fmt.time(s.start)}–${Fmt.time(s.end)}"
+                    "${Fmt.time(s.start)}–${Fmt.time(s.end)} · " +
+                        if (bad) "график: ${Plan.label(plan)}, факт: ${Plan.label(fact)}" else Plan.label(plan)
                 )
             }
         }
-        Hint("Часы округляются до целых: 8 ч 25 мин → 8, 8 ч 40 мин → 9.")
+        Hint("Часы целые: 8 ч 25 мин → 8, 8 ч 40 мин → 9. Смена по времени прихода — как в табеле.")
+
         Button(onClick = {
+            val text = export(diffs)
             val app = c.packageManager.getLaunchIntentForPackage("com.shakhov.salary")
+            c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Смены", text))
             if (app != null) {
-                // приложение «Зарплата»: копируем смены и открываем его, там — «Смены из «Шагов»»
-                c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Смены", export()))
-                Toast.makeText(c, "Скопировано. В «Зарплате»: Настройки → «Смены из «Шагов»»", Toast.LENGTH_LONG).show()
+                Toast.makeText(c, "Скопировано. В «Зарплате»: Настройки → «Расхождения из «Шагов»»", Toast.LENGTH_LONG).show()
                 runCatching { c.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             } else {
-                val url = SALARY_URL + "#import=" + Uri.encode(export())
-                runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SALARY_URL + "#import=" + Uri.encode(text)))) }
             }
-        }, enabled = sessions.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Передать в калькулятор ЗП") }
+        }, enabled = diffs.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            Text(if (diffs.isEmpty()) "Всё совпадает с графиком" else "Исправить в «Зарплате» (${diffs.size})")
+        }
+
         OutlinedButton(onClick = {
-            val cm = c.getSystemService(ClipboardManager::class.java)
-            cm.setPrimaryClip(ClipData.newPlainText("Часы", export()))
-            Toast.makeText(c, "Скопировано", Toast.LENGTH_SHORT).show()
-        }, enabled = sessions.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Скопировать") }
+            val clip = c.getSystemService(ClipboardManager::class.java).primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString() ?: ""
+            val n = Plan.import(c, text)
+            Toast.makeText(c, if (n < 0) "В буфере нет графика из «Зарплаты»" else "График принят: $n смен", Toast.LENGTH_LONG).show()
+            ver++
+        }, modifier = Modifier.fillMaxWidth()) { Text("Вставить график из буфера") }
+
+        if (hasPlan) Hint("График обновлён ${Fmt.ago(Plan.importedAt(c))}. Поменял смены в «Зарплате» — передай график заново.")
     }
 }

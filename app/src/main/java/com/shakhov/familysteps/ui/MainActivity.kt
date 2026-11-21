@@ -44,11 +44,26 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.hasExtra("tab")) MainNav.tab.value = intent.getIntExtra("tab", 0)
+        handleShare(intent)
+    }
+
+    /** «Поделиться» из «Зарплаты» → график смен. */
+    private fun handleShare(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return
+        val n = com.shakhov.familysteps.data.Plan.import(this, text)
+        android.widget.Toast.makeText(
+            this, if (n < 0) "Это не график из «Зарплаты»" else "График из «Зарплаты» принят: $n смен",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        intent.action = null
+        MainNav.tab.value = 0
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.hasExtra("tab") == true) MainNav.tab.value = intent.getIntExtra("tab", 0)
+        handleShare(intent)
         enableEdgeToEdge()
         setContent { AppTheme { AppRoot() } }
     }
