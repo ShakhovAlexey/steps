@@ -37,6 +37,8 @@ import com.shakhov.familysteps.data.Visit
 import com.shakhov.familysteps.data.Work
 import com.shakhov.familysteps.update.Updater
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
@@ -116,39 +118,68 @@ fun DayStats(d: DayData, stride: Int) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShiftBlock(date: String, d: DayData, refresh: Int) {
     val c = LocalContext.current
     var ver by remember { mutableIntStateOf(0) }
+    var manual by remember { mutableStateOf(false) }
+    val geo = Shifts.hasGeo(d)
     val cur = remember(ver, date) { Prefs.shiftFor(c, date) }
     val extra = remember(ver, date) { Prefs.extraFor(c, date) }
-    Section("Смена") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ShiftType.entries.forEach { t ->
-                FilterChip(
-                    selected = cur == t,
-                    onClick = { Prefs.setShiftFor(c, date, t); ver++ },
-                    label = { Text(t.label) }
+    val split = remember(ver, refresh, date) { Shifts.split(c, d) }
+    Section("Работа") {
+        if (geo) {
+            val dayStart = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val now = System.currentTimeMillis()
+            // смены, которые идут в этот день, включая ночную, начатую вчера
+            val sess = remember(refresh, date) {
+                Work.sessions(c, java.time.LocalDate.parse(date).minusDays(1).toString(), date)
+                    .filter { it.end > dayStart }
+            }
+            sess.forEach { w ->
+                val ongoing = date == DayStore.today() && now - w.end < 20 * 60_000
+                val t = Prefs.shiftFor(c, w.date)
+                StatRow(
+                    "На заводе", Fmt.dur(w.ms / 1000),
+                    "${Fmt.time(w.start)}–${if (ongoing) "сейчас" else Fmt.time(w.end)}" +
+                        if (w.date != date) " · смена с ${Fmt.dayTitle(w.date).lowercase()}" else ""
+                )
+                StatRow(
+                    "В калькулятор", "${w.hours} ч",
+                    if (t != ShiftType.OFF) "смена: ${t.label}" + (if (Prefs.extraFor(c, w.date)) " +4" else "") else null
                 )
             }
-        }
-        if (cur != ShiftType.OFF) {
-            FilterChip(
-                selected = extra,
-                onClick = { Prefs.setExtraFor(c, date, !extra); ver++ },
-                label = { Text("+4 часа") }
+            StatRow("Шагов на работе", Fmt.steps(split.workSteps))
+            StatRow("Шагов вне работы", Fmt.steps(split.homeSteps))
+            Text(
+                if (manual) "Скрыть ручной выбор" else "Изменить смену вручную",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { manual = !manual }
             )
         }
-        val sess = remember(refresh, date) { Work.sessions(c, date, date) }
-        sess.forEach { w ->
-            StatRow("На заводе", "${w.hours} ч", "${Fmt.time(w.start)}–${Fmt.time(w.end)} · ${Fmt.dur(w.ms / 1000)}")
-        }
-        val s = remember(ver, refresh, date) { Shifts.split(c, d) }
-        if (s.workHours > 0) {
-            StatRow("На работе", Fmt.steps(s.workSteps) + " шаг.")
-            StatRow("Дома и в дороге", Fmt.steps(s.homeSteps) + " шаг.")
-        } else {
-            Hint("Выбери смену — шаги разделятся на «работа» и «дома».")
+        if (!geo || manual) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShiftType.entries.forEach { t ->
+                    FilterChip(
+                        selected = cur == t,
+                        onClick = { Prefs.setShiftFor(c, date, t); ver++ },
+                        label = { Text(t.label, maxLines = 1, softWrap = false) }
+                    )
+                }
+                if (cur != ShiftType.OFF) FilterChip(
+                    selected = extra,
+                    onClick = { Prefs.setExtraFor(c, date, !extra); ver++ },
+                    label = { Text("+4 часа", maxLines = 1, softWrap = false) }
+                )
+            }
+            Hint("Смена этого дня. Ночь — та, что начинается в ${"%02d".format(Prefs.shiftStart(c, ShiftType.NIGHT))}:00 этого дня.")
+            if (!geo) {
+                if (split.workHours > 0) {
+                    StatRow("Шагов на работе", Fmt.steps(split.workSteps))
+                    StatRow("Шагов вне работы", Fmt.steps(split.homeSteps))
+                } else Hint("Добавь место «Работа» — время и шаги на заводе посчитаются сами.")
+            }
         }
     }
 }
