@@ -117,8 +117,15 @@ private fun MemberCard(m: Member, today: String, tick: Int, onClick: () -> Unit)
                 if (m.sleepMin > 0) append(" · сон ${Fmt.durMin(m.sleepMin)}")
             })
         }
-        Hint((if (isToday) modeText(m.mode) + " · " else "сегодня данных ещё нет · ") +
-            "обновлено ${Fmt.ago(m.updatedAt).also { tick.hashCode() }}")
+        if (isToday && m.places.isNotEmpty()) {
+            Hint(m.places.take(4).joinToString(" · ") { (n, min) -> "$n ${Fmt.durMin(min)}" })
+        }
+        val now = when {
+            !isToday -> "сегодня данных ещё нет"
+            m.place != null -> "сейчас: ${m.place}" + if (m.placeSince > 0) " с ${Fmt.time(m.placeSince)}" else ""
+            else -> modeText(m.mode)
+        }
+        Hint("$now · обновлено ${Fmt.ago(m.updatedAt).also { tick.hashCode() }}")
     }
 }
 
@@ -150,6 +157,9 @@ private fun MemberDetail(fid: String, m: Member, onBack: () -> Unit) {
                 list.firstOrNull { it.date == DayStore.today() }?.let { d ->
                     Section("Сегодня по часам") { HourBars(d.hSteps) }
                     DayStats(d, 72)
+                }
+                if (m.date == DayStore.today() && m.places.isNotEmpty()) Section("Места сегодня") {
+                    m.places.forEach { (n, min) -> StatRow(n, Fmt.durMin(min)) }
                 }
                 Section("По дням") {
                     list.forEach { d ->

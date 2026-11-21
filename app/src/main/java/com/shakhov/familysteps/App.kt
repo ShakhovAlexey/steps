@@ -15,6 +15,12 @@ class App : Application() {
                 description = "Постоянное уведомление, пока приложение считает шаги"
             }
         )
+        com.shakhov.familysteps.tracking.Notifier.createChannels(this)
+        org.osmdroid.config.Configuration.getInstance().apply {
+            userAgentValue = "FamilySteps/1.0"
+            osmdroidBasePath = java.io.File(cacheDir, "osm")
+            osmdroidTileCache = java.io.File(cacheDir, "osm/tiles")
+        }
         Watchdog.schedule(this)
     }
 

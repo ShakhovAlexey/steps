@@ -17,6 +17,11 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid;
       allow list, update, delete: if false;
 
+      // Общие места семьи (Дом, Работа, Школа…)
+      match /places/{pid} {
+        allow read, write: if isMember(fid);
+      }
+
       // Участник пишет только себя, читать могут только члены этой семьи.
       match /members/{uid} {
         allow read: if isMember(fid);

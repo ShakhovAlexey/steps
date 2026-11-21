@@ -7,7 +7,10 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.shakhov.familysteps.data.DayData
 import com.shakhov.familysteps.data.DayStore
+import com.shakhov.familysteps.data.Place
+import com.shakhov.familysteps.data.PlaceStore
 import com.shakhov.familysteps.data.Prefs
+import com.shakhov.familysteps.tracking.Presence
 import com.shakhov.familysteps.data.Seg
 import com.shakhov.familysteps.tracking.Tracker
 import kotlinx.coroutines.channels.awaitClose
@@ -29,6 +32,9 @@ data class Member(
     val sleepMin: Long,
     val mode: String,
     val updatedAt: Long,
+    val place: String?,
+    val placeSince: Long,
+    val places: List<Pair<String, Long>>,   // место → минуты сегодня
 )
 
 object FamilySync {
@@ -55,6 +61,7 @@ object FamilySync {
                 ref.set(mapOf("createdBy" to u, "createdAt" to System.currentTimeMillis())).await()
                 Prefs.setFamilyId(c, code)
                 push(c)
+                runCatching { syncPlaces(c) }
                 return code
             }
         }
@@ -70,6 +77,7 @@ object FamilySync {
         if (!ok) return false
         Prefs.setFamilyId(c, code)
         push(c)
+        runCatching { syncPlaces(c) }
         return true
     }
 
@@ -103,6 +111,11 @@ object FamilySync {
                 "sleepMin" to d.sleepMin(),
                 "mode" to Tracker.mode.value.name,
                 "updatedAt" to System.currentTimeMillis(),
+                "place" to Presence.current(c)?.name,
+                "placeSince" to (Presence.current(c)?.since ?: 0L),
+                "places" to d.placeTimes().take(6).associate { it.first to it.second / 60_000 },
+                "workMin" to d.kindMs(Place.KIND_WORK) / 60_000,
+                "homeMin" to d.kindMs(Place.KIND_HOME) / 60_000,
             ),
             SetOptions.merge()
         ).await()
@@ -124,7 +137,57 @@ object FamilySync {
         "bikeM" to d.bikeM,
         "sleepMin" to d.sleepMin(),
         "sleep" to d.sleep.map { mapOf("s" to it.start, "e" to it.end) },
+        "places" to d.placeTimes().take(8).associate { it.first to it.second / 60_000 },
+        "workMin" to d.kindMs(Place.KIND_WORK) / 60_000,
     )
+
+    // ---------- общие места семьи ----------
+
+    private fun placesRef(fid: String) = fam(fid).collection("places")
+
+    /** Забрать места семьи (и отправить свои, которых там нет). */
+    suspend fun syncPlaces(c: Context) {
+        val fid = Prefs.familyId(c) ?: return
+        uid()
+        val snap = placesRef(fid).get().await()
+        val remote = snap.documents.map { s ->
+            Place(
+                s.id, s.getString("name") ?: "Место", s.getDouble("lat") ?: 0.0, s.getDouble("lon") ?: 0.0,
+                (s.getLong("r") ?: 100).toInt(), s.getString("k") ?: Place.KIND_OTHER
+            )
+        }
+        val remoteIds = remote.map { it.id }.toSet()
+        val deleted = Prefs.deletedPlaces(c)
+        val localOnly = PlaceStore.all(c).filter { it.id !in remoteIds && it.id !in deleted }
+        for (p in localOnly) placesRef(fid).document(p.id).set(p.toMap()).await()
+        PlaceStore.replaceAll(c, remote + localOnly)
+    }
+
+    suspend fun savePlace(c: Context, p: Place) {
+        PlaceStore.upsert(c, p)
+        relabelToday(c)
+        val fid = Prefs.familyId(c) ?: return
+        uid()
+        placesRef(fid).document(p.id).set(p.toMap()).await()
+    }
+
+    suspend fun deletePlace(c: Context, id: String) {
+        PlaceStore.delete(c, id)
+        Prefs.addDeletedPlace(c, id)
+        val fid = Prefs.familyId(c) ?: return
+        uid()
+        runCatching { placesRef(fid).document(id).delete().await() }
+    }
+
+    /** После переименования места — обновить имена в сегодняшних пребываниях. */
+    private fun relabelToday(c: Context) {
+        val map = PlaceStore.all(c).associateBy { it.id }
+        val today = DayStore.today()
+        DayStore.edit(c, today) { d ->
+            d.visits.forEach { v -> map[v.placeId]?.let { v.name = it.name; v.kind = it.kind } }
+        }
+        DayStore.save(c, today)
+    }
 
     /** Живой список участников семьи. */
     fun members(fid: String): Flow<List<Member>> = callbackFlow {
@@ -145,6 +208,12 @@ object FamilySync {
                     sleepMin = s.getLong("sleepMin") ?: 0,
                     mode = s.getString("mode") ?: "",
                     updatedAt = s.getLong("updatedAt") ?: 0,
+                    place = s.getString("place"),
+                    placeSince = s.getLong("placeSince") ?: 0,
+                    places = ((s.get("places") as? Map<*, *>) ?: emptyMap<Any, Any>()).mapNotNull { (k, v) ->
+                        val n = (v as? Number)?.toLong() ?: return@mapNotNull null
+                        (k as? String ?: return@mapNotNull null) to n
+                    }.sortedByDescending { it.second },
                 )
             }
             trySend(list)

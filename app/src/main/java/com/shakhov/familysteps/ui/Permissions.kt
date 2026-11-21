@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.shakhov.familysteps.tracking.Tracker
+import com.shakhov.familysteps.data.BandSleep
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
 import com.shakhov.familysteps.tracking.TrackerService
 
 fun ignoresBattery(c: Context): Boolean =
@@ -94,6 +97,7 @@ fun PermissionsBlock() {
         PermRow("Батарея без ограничений", "иначе Xiaomi усыпит подсчёт", ignoresBattery(c)) {
             openBatterySettings(c)
         }
+        BandRow()
         PermRow("Автозапуск (Xiaomi)", "включи переключатель для «Шаги»", null) { openAutostart(c) }
         PermRow("Контроль активности (Xiaomi)", "Экономия батареи → «Нет ограничений»", null) { openAppSettings(c) }
     }
@@ -108,5 +112,34 @@ private fun PermRow(title: String, sub: String, ok: Boolean?, onClick: () -> Uni
         }
         if (ok == true) Text("✓", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
         else OutlinedButton(onClick = onClick) { Text(if (ok == null) "Открыть" else "Дать") }
+    }
+}
+
+/** Сон из браслета: Mi Fitness → Health Connect → «Шаги». */
+@Composable
+private fun BandRow() {
+    val c = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var granted by remember { mutableStateOf<Boolean?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
+    androidx.compose.runtime.LaunchedEffect(refresh) { granted = BandSleep.granted(c) }
+    val launcher = rememberLauncherForActivityResult(
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
+    ) { refresh++; scope.launch { runCatching { BandSleep.sync(c) } } }
+    val status = BandSleep.status(c)
+    when {
+        status == androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE ->
+            PermRow("Сон из браслета", "Mi Fitness → Health Connect", granted == true) {
+                launcher.launch(BandSleep.PERMISSIONS)
+            }
+        status == androidx.health.connect.client.HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+            PermRow("Сон из браслета", "нужно обновить Health Connect", false) {
+                runCatching {
+                    c.startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=com.google.android.apps.healthdata")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        else -> {}
     }
 }

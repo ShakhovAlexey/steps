@@ -31,6 +31,17 @@ import com.shakhov.familysteps.data.Prefs
 import com.shakhov.familysteps.data.ShiftType
 import com.shakhov.familysteps.data.Shifts
 import com.shakhov.familysteps.tracking.Tracker
+import com.shakhov.familysteps.tracking.Presence
+import com.shakhov.familysteps.data.Place
+import com.shakhov.familysteps.data.Visit
+import com.shakhov.familysteps.data.Work
+import com.shakhov.familysteps.update.Updater
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 @Composable
@@ -42,13 +53,23 @@ fun TodayScreen() {
     val running by Tracker.running.collectAsState()
     val date = DayStore.today()
     val d = DayStore.get(c, date).also { tick.hashCode() }
+    var saveDraft by remember { mutableStateOf<PlaceDraft?>(null) }
+    saveDraft?.let { dr ->
+        PlacesScreen(onBack = { saveDraft = null }, initial = dr)
+        return
+    }
+    val here = Presence.current(c)
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        ScreenTitle(Fmt.dayTitle(date), "Сейчас: " + modeText(mode))
+        ScreenTitle(
+            Fmt.dayTitle(date),
+            "Сейчас: " + (here?.let { "${it.name} с ${Fmt.time(it.since)}" } ?: modeText(mode))
+        )
 
+        UpdateBanner()
         Warnings(running)
 
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -62,6 +83,10 @@ fun TodayScreen() {
         }
 
         DayStats(d, Prefs.strideCm(c))
+
+        PlacesBlock(d) { v ->
+            saveDraft = PlaceDraft(null, v.name.takeIf { it != "Место" } ?: "", v.lat, v.lon, 100, Place.KIND_OTHER)
+        }
 
         if (Prefs.shiftsEnabled(c)) ShiftBlock(date, d, tick)
 
@@ -114,6 +139,10 @@ fun ShiftBlock(date: String, d: DayData, refresh: Int) {
                 label = { Text("+4 часа") }
             )
         }
+        val sess = remember(refresh, date) { Work.sessions(c, date, date) }
+        sess.forEach { w ->
+            StatRow("На заводе", "${w.hours} ч", "${Fmt.time(w.start)}–${Fmt.time(w.end)} · ${Fmt.dur(w.ms / 1000)}")
+        }
         val s = remember(ver, refresh, date) { Shifts.split(c, d) }
         if (s.workHours > 0) {
             StatRow("На работе", Fmt.steps(s.workSteps) + " шаг.")
@@ -121,6 +150,53 @@ fun ShiftBlock(date: String, d: DayData, refresh: Int) {
         } else {
             Hint("Выбери смену — шаги разделятся на «работа» и «дома».")
         }
+    }
+}
+
+/** Время по местам за день. Неизвестные можно сохранить. */
+@Composable
+fun PlacesBlock(d: DayData, onSave: ((Visit) -> Unit)?) {
+    val times = d.placeTimes()
+    if (times.isEmpty()) return
+    Section("Места") {
+        times.forEach { (name, ms) ->
+            val unknown = d.visits.lastOrNull { it.name == name && it.placeId == null }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.bodyLarge)
+                    if (unknown != null && onSave != null) Text(
+                        "Сохранить место", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onSave(unknown) }
+                    )
+                }
+                Text(Fmt.dur(ms / 1000), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateBanner() {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val st by Updater.state.collectAsState()
+    when (val x = st) {
+        is Updater.State.Available -> Section {
+            Text("Доступно обновление ${x.info.name}", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = {
+                if (!Updater.canInstall(c)) Updater.openInstallPermission(c)
+                else scope.launch { Updater.downloadAndInstall(c, x.info) }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (Updater.canInstall(c)) "Обновить" else "Разрешить установку")
+            }
+        }
+        is Updater.State.Downloading -> Section {
+            Text("Скачиваю обновление… ${x.percent}%")
+            LinearProgressIndicator(progress = { x.percent / 100f }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+        }
+        is Updater.State.Error -> Section { Text(x.msg, color = WorkColor) }
+        else -> {}
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,9 +38,17 @@ import com.shakhov.familysteps.sync.FamilySync
 import com.shakhov.familysteps.tracking.TrackerService
 import kotlinx.coroutines.launch
 
+object MainNav { val tab = kotlinx.coroutines.flow.MutableStateFlow(0) }
+
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasExtra("tab")) MainNav.tab.value = intent.getIntExtra("tab", 0)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.hasExtra("tab") == true) MainNav.tab.value = intent.getIntExtra("tab", 0)
         enableEdgeToEdge()
         setContent { AppTheme { AppRoot() } }
     }
@@ -49,6 +58,9 @@ class MainActivity : ComponentActivity() {
         if (Prefs.setupDone(this)) {
             TrackerService.start(this)
             lifecycleScope.launch { runCatching { FamilySync.push(this@MainActivity) } }
+            lifecycleScope.launch { runCatching { FamilySync.syncPlaces(this@MainActivity) } }
+            lifecycleScope.launch { runCatching { com.shakhov.familysteps.data.BandSleep.sync(this@MainActivity) } }
+            lifecycleScope.launch { com.shakhov.familysteps.update.Updater.check(this@MainActivity) }
         }
     }
 
@@ -77,7 +89,7 @@ fun AppRoot() {
 
 @Composable
 private fun MainTabs() {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tab by MainNav.tab.collectAsState()
     val items = listOf(
         "Сегодня" to Icons.Filled.Home,
         "Семья" to Icons.Filled.Face,
@@ -91,7 +103,7 @@ private fun MainTabs() {
                 items.forEachIndexed { i, (label, icon) ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = { tab = i },
+                        onClick = { MainNav.tab.value = i },
                         icon = { Icon(icon, label) },
                         label = { Text(label) },
                         colors = NavigationBarItemDefaults.colors(

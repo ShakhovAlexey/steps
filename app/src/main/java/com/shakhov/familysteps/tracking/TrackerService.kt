@@ -36,6 +36,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.tasks.await
+import com.google.android.gms.location.CurrentLocationRequest
+import com.shakhov.familysteps.data.BandSleep
+import com.shakhov.familysteps.data.Work
+import com.shakhov.familysteps.widget.StepsWidget
 
 /**
  * Фоновый сервис: шаги с датчика, время пешком/в транспорте, километры по GPS в транспорте.
@@ -50,6 +56,9 @@ class TrackerService : Service(), SensorEventListener {
     private var lastSync = 0L
     private var dirty = true
     private var withLocation = false
+    private var familyJob: Job? = null
+    private var familyId: String? = null
+    private var lastBand = 0L
 
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val locCb = object : LocationCallback() {
@@ -82,7 +91,55 @@ class TrackerService : Service(), SensorEventListener {
                 tick()
             }
         }
+        // где человек: замер раз в 5 минут
+        scope.launch {
+            delay(5_000)
+            while (true) {
+                runCatching { samplePresence() }
+                delay(5 * 60_000)
+            }
+        }
         updateGps()
+        watchFamily()
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun samplePresence() {
+        if (!Tracker.hasLocation(this)) return
+        val req = CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            .setMaxUpdateAgeMillis(2 * 60_000)
+            .build()
+        val loc = runCatching { fused.getCurrentLocation(req, null).await() }.getOrNull() ?: return
+        val moving = mode == Mode.VEHICLE || mode == Mode.BIKE || (loc.hasSpeed() && loc.speed > 3f)
+        val changed = Presence.onSample(this, loc.latitude, loc.longitude, loc.accuracy, System.currentTimeMillis(), moving)
+        runCatching { Presence.nameUnknown(this) }
+        Work.autoShift(this)
+        DayStore.save(this, DayStore.today())
+        if (changed) {
+            dirty = false
+            lastSync = System.currentTimeMillis()
+            runCatching { FamilySync.push(this) }
+            updateNotification()
+            StepsWidget.update(this)
+        }
+    }
+
+    /** Слушаем семью, чтобы показать «пришла в школу». */
+    private fun watchFamily() {
+        val fid = Prefs.familyId(this)
+        if (fid == familyId && familyJob != null) return
+        familyJob?.cancel()
+        familyId = fid
+        Notifier.resetFamily()
+        if (fid == null) return
+        familyJob = scope.launch {
+            runCatching {
+                FamilySync.members(fid).collect { list ->
+                    Notifier.onFamily(this@TrackerService, list, FamilySync.myUid())
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,6 +147,7 @@ class TrackerService : Service(), SensorEventListener {
         if (!withLocation && Tracker.hasLocation(this)) goForeground()
         Tracker.registerActivityUpdates(this)
         updateGps()
+        watchFamily()
         return START_STICKY
     }
 
@@ -210,6 +268,12 @@ class TrackerService : Service(), SensorEventListener {
         accrue()
         DayStore.saveAll(this)
         updateNotification()
+        StepsWidget.update(this)
+        val t = System.currentTimeMillis()
+        if (t - lastBand > 60 * 60_000) {
+            lastBand = t
+            scope.launch { runCatching { BandSleep.sync(this@TrackerService) } }
+        }
         val now = System.currentTimeMillis()
         if (dirty && now - lastSync > 5 * 60_000) {
             lastSync = now
@@ -224,6 +288,7 @@ class TrackerService : Service(), SensorEventListener {
         val d = DayStore.get(this, DayStore.today())
         val km = d.walkKm(Prefs.strideCm(this))
         val text = buildString {
+            Presence.current(this@TrackerService)?.let { append("${it.name} · ") }
             append("пешком ${Fmt.km(km)}")
             if (d.vehSec > 60) append(" · транспорт ${Fmt.dur(d.vehSec)}")
         }

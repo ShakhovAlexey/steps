@@ -52,6 +52,11 @@ object Fmt {
         }
     }
 
+    fun dayShortDate(date: String): String {
+        val d = LocalDate.parse(date)
+        return "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, ru).trimEnd('.')}"
+    }
+
     fun dayShort(date: String): String {
         val d = LocalDate.parse(date)
         return d.dayOfWeek.getDisplayName(TextStyle.SHORT, ru)

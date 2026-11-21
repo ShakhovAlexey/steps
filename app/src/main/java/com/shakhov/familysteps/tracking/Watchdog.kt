@@ -17,6 +17,18 @@ class Watchdog(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         if (!Prefs.setupDone(c)) return Result.success()
         if (!Tracker.running.value) TrackerService.start(c)
         runCatching { FamilySync.push(c) }
+        runCatching { FamilySync.syncPlaces(c) }
+        runCatching { com.shakhov.familysteps.data.BandSleep.sync(c) }
+        Notifier.maybeWeekly(c)
+        // обновление: сообщаем один раз на версию
+        runCatching {
+            val info = com.shakhov.familysteps.update.Updater.check(c)
+            if (info != null && Prefs.lastUpdateNotified(c) < info.version) {
+                Prefs.setLastUpdateNotified(c, info.version)
+                Notifier.updateAvailable(c, info.name)
+            }
+        }
+        com.shakhov.familysteps.widget.StepsWidget.update(c)
         return Result.success()
     }
 

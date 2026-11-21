@@ -10,6 +10,20 @@ import java.time.ZoneId
 
 data class Seg(val start: Long, val end: Long)
 
+/** Пребывание в месте. placeId = null — неизвестное место (имя из карты). */
+class Visit(
+    var placeId: String?,
+    var name: String,
+    val lat: Double,
+    val lon: Double,
+    val start: Long,
+    var end: Long,
+    var kind: String = "",
+    var named: Boolean = false,
+) {
+    val durMs get() = end - start
+}
+
 /** Данные одного дня. Почасовые корзины нужны для графика и деления «смена / дома». */
 class DayData(val date: String) {
     var steps = 0
@@ -21,6 +35,21 @@ class DayData(val date: String) {
     var bikeM = 0.0
     val hVehM = DoubleArray(24)
     val sleep = mutableListOf<Seg>()
+    /** true — сон пришёл из браслета, оценку телефона не смешиваем. */
+    var sleepBand = false
+    val visits = mutableListOf<Visit>()
+
+    /** Время по местам за день: имя → мс. Неизвестные короче 15 мин не считаем. */
+    fun placeTimes(): List<Pair<String, Long>> {
+        val m = LinkedHashMap<String, Long>()
+        for (v in visits) {
+            if (v.placeId == null && v.durMs < 15 * 60_000) continue
+            m[v.name] = (m[v.name] ?: 0) + v.durMs
+        }
+        return m.entries.filter { it.value >= 5 * 60_000 }.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    fun kindMs(kind: String): Long = visits.filter { it.kind == kind }.sumOf { it.durMs }
 
     /** Для чужих дней из облака: км уже посчитаны на их телефоне. */
     var walkKmFixed: Double? = null
@@ -53,6 +82,13 @@ class DayData(val date: String) {
         put("bikeSec", bikeSec); put("bikeM", bikeM)
         put("hVehM", JSONArray(hVehM.toList()))
         put("sleep", JSONArray(sleep.map { JSONArray(listOf(it.start, it.end)) }))
+        put("sleepBand", sleepBand)
+        put("visits", JSONArray(visits.map { v ->
+            JSONObject().apply {
+                put("id", v.placeId ?: JSONObject.NULL); put("name", v.name); put("lat", v.lat); put("lon", v.lon)
+                put("s", v.start); put("e", v.end); put("k", v.kind); put("n", v.named)
+            }
+        }))
     }
 
     companion object {
@@ -65,6 +101,17 @@ class DayData(val date: String) {
             o.optJSONArray("sleep")?.let { a ->
                 for (i in 0 until a.length()) {
                     val p = a.getJSONArray(i); sleep.add(Seg(p.getLong(0), p.getLong(1)))
+                }
+            }
+            sleepBand = o.optBoolean("sleepBand")
+            o.optJSONArray("visits")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val v = a.getJSONObject(i)
+                    visits.add(Visit(
+                        if (v.isNull("id")) null else v.getString("id"), v.optString("name"),
+                        v.optDouble("lat"), v.optDouble("lon"), v.getLong("s"), v.getLong("e"),
+                        v.optString("k"), v.optBoolean("n")
+                    ))
                 }
             }
         }
@@ -113,11 +160,20 @@ object DayStore {
     fun recent(c: Context, n: Int): List<DayData> =
         (0 until n).map { get(c, LocalDate.now().minusDays(it.toLong()).toString()) }
 
+    /** Сон из браслета: заменяет оценку телефона за этот день. */
+    fun setBandSleep(c: Context, date: String, segs: List<Seg>) {
+        edit(c, date) { d ->
+            d.sleep.clear(); d.sleep.addAll(segs); d.sleepBand = true
+        }
+        save(c, date)
+    }
+
     /** Кусок сна относим ко дню пробуждения. */
     fun addSleep(c: Context, start: Long, end: Long) {
         if (end <= start) return
         val date = dateOf(end)
         edit(c, date) { d ->
+            if (d.sleepBand) return@edit  // есть данные браслета — они точнее
             if (d.sleep.none { it.start == start && it.end == end }) d.sleep.add(Seg(start, end))
         }
         save(c, date)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,7 +45,12 @@ fun SettingsScreen() {
     var goal by remember { mutableStateOf(Prefs.goal(c).toString()) }
     var stride by remember { mutableStateOf(Prefs.strideCm(c).toString()) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf<String?>(null) }
     @Suppress("UNUSED_VARIABLE") val v = ver
+    when (sub) {
+        "places" -> { PlacesScreen(onBack = { sub = null }); return }
+        "work" -> { WorkScreen(onBack = { sub = null }); return }
+    }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -77,6 +83,18 @@ fun SettingsScreen() {
             OutlinedButton(onClick = { confirmLeave = true }) { Text("Выйти из семьи") }
         }
 
+        Section("Места и работа") {
+            NavRow("Места", "Дом, Работа, школа… — на карте") { sub = "places" }
+            NavRow("Часы на работе", "по геолокации, передача в калькулятор ЗП") { sub = "work" }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Уведомления о семье", style = MaterialTheme.typography.bodyLarge)
+                    Hint("«Лиза пришла — Школа»")
+                }
+                Switch(Prefs.notifyFamily(c), { Prefs.setNotifyFamily(c, it); ver++ })
+            }
+        }
+
         Section("Смены") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -100,7 +118,15 @@ fun SettingsScreen() {
 
         PermissionsBlock()
 
-        Hint("Версия ${BuildConfigInfo.version(c)}")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Hint("Версия ${BuildConfigInfo.version(c)}")
+            TextButton(onClick = {
+                scope.launch {
+                    val info = com.shakhov.familysteps.update.Updater.check(c)
+                    android.widget.Toast.makeText(c, if (info == null) "Установлена последняя версия" else "Есть версия ${info.name} — см. «Сегодня»", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Проверить обновления") }
+        }
     }
 
     if (confirmLeave) AlertDialog(
@@ -115,4 +141,15 @@ fun SettingsScreen() {
         },
         dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Отмена") } }
     )
+}
+
+@Composable
+fun NavRow(title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Hint(sub)
+        }
+        Text("›", style = MaterialTheme.typography.titleLarge)
+    }
 }

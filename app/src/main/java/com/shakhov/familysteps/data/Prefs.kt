@@ -43,12 +43,33 @@ object Prefs {
         sp(c).getString("sh_$date", null)?.let { runCatching { ShiftType.valueOf(it) }.getOrNull() }
             ?: ShiftType.OFF
 
-    fun setShiftFor(c: Context, date: String, t: ShiftType) =
-        sp(c).edit().putString("sh_$date", t.name).apply()
+    /** manual=true — выбрано руками, автоопределение по геолокации его не трогает. */
+    fun setShiftFor(c: Context, date: String, t: ShiftType, manual: Boolean = true) =
+        sp(c).edit().putString("sh_$date", t.name).apply {
+            if (manual) putBoolean("shm_$date", true)
+        }.apply()
+
+    fun shiftManual(c: Context, date: String) = sp(c).getBoolean("shm_$date", false)
 
     /** +4 часа к смене в этот день. */
     fun extraFor(c: Context, date: String): Boolean = sp(c).getBoolean("ex_$date", false)
-    fun setExtraFor(c: Context, date: String, v: Boolean) = sp(c).edit().putBoolean("ex_$date", v).apply()
+    fun setExtraFor(c: Context, date: String, v: Boolean, manual: Boolean = true) =
+        sp(c).edit().putBoolean("ex_$date", v).apply { if (manual) putBoolean("shm_$date", true) }.apply()
+
+    // --- удалённые места (чтобы не вернулись при синхронизации) ---
+    fun deletedPlaces(c: Context): Set<String> = sp(c).getStringSet("delPlaces", emptySet()) ?: emptySet()
+    fun addDeletedPlace(c: Context, id: String) =
+        sp(c).edit().putStringSet("delPlaces", deletedPlaces(c) + id).apply()
+
+    // --- уведомления ---
+    fun notifyFamily(c: Context) = sp(c).getBoolean("notifyFamily", true)
+    fun setNotifyFamily(c: Context, v: Boolean) = sp(c).edit().putBoolean("notifyFamily", v).apply()
+
+    fun lastWeekNotified(c: Context) = sp(c).getString("weekNotified", "") ?: ""
+    fun setLastWeekNotified(c: Context, v: String) = sp(c).edit().putString("weekNotified", v).apply()
+
+    fun lastUpdateNotified(c: Context) = sp(c).getInt("updNotified", 0)
+    fun setLastUpdateNotified(c: Context, v: Int) = sp(c).edit().putInt("updNotified", v).apply()
 }
 
 enum class Mode { STILL, WALK, BIKE, VEHICLE }
