@@ -75,5 +75,5 @@ object Prefs {
 enum class Mode { STILL, WALK, BIKE, VEHICLE }
 
 enum class ShiftType(val label: String, val defStart: Int) {
-    MORNING("Утро", 7), DAY("День", 15), NIGHT("Ночь", 23), OFF("Выходной", -1)
+    MORNING("Утро", 6), DAY("День", 14), NIGHT("Ночь", 22), OFF("Выходной", -1)
 }
