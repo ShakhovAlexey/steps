@@ -89,8 +89,16 @@ fun WorkScreen(onBack: () -> Unit) {
         }
         Hint("Часы округляются до целых: 8 ч 25 мин → 8, 8 ч 40 мин → 9.")
         Button(onClick = {
-            val url = SALARY_URL + "#import=" + Uri.encode(export())
-            runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            val app = c.packageManager.getLaunchIntentForPackage("com.shakhov.salary")
+            if (app != null) {
+                // приложение «Зарплата»: копируем смены и открываем его, там — «Смены из «Шагов»»
+                c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Смены", export()))
+                Toast.makeText(c, "Скопировано. В «Зарплате»: Настройки → «Смены из «Шагов»»", Toast.LENGTH_LONG).show()
+                runCatching { c.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            } else {
+                val url = SALARY_URL + "#import=" + Uri.encode(export())
+                runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            }
         }, enabled = sessions.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Передать в калькулятор ЗП") }
         OutlinedButton(onClick = {
             val cm = c.getSystemService(ClipboardManager::class.java)
