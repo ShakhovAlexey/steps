@@ -104,7 +104,12 @@ class TrackerService : Service(), SensorEventListener {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun samplePresence() {
+    private var lastSample = 0L
+
+    private suspend fun samplePresence(force: Boolean = false) {
+        val t0 = System.currentTimeMillis()
+        if (force && t0 - lastSample < 60_000) return
+        lastSample = t0
         if (!Tracker.hasLocation(this)) return
         val req = CurrentLocationRequest.Builder()
             .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
@@ -148,6 +153,8 @@ class TrackerService : Service(), SensorEventListener {
         Tracker.registerActivityUpdates(this)
         updateGps()
         watchFamily()
+        // приложение открыли — свежий замер места, не дожидаясь 5 минут
+        if (intent?.action == ACTION_SAMPLE) scope.launch { runCatching { samplePresence(force = true) } }
         return START_STICKY
     }
 
@@ -337,11 +344,13 @@ class TrackerService : Service(), SensorEventListener {
     companion object {
         private const val NOTIF_ID = 7
 
-        fun start(c: Context) {
+        const val ACTION_SAMPLE = "com.shakhov.familysteps.SAMPLE"
+
+        fun start(c: Context, sampleNow: Boolean = false) {
             if (!Tracker.hasActivity(c)) return
             runCatching {
                 androidx.core.content.ContextCompat.startForegroundService(
-                    c, Intent(c, TrackerService::class.java)
+                    c, Intent(c, TrackerService::class.java).apply { if (sampleNow) action = ACTION_SAMPLE }
                 )
             }
         }

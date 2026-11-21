@@ -29,7 +29,7 @@ object Presence {
     fun current(c: Context): Now? {
         val now = System.currentTimeMillis()
         val v = DayStore.get(c, DayStore.today()).visits.lastOrNull() ?: return null
-        if (now - v.end > 20 * 60_000) return null
+        if (now - v.end > CONTINUE_GAP) return null
         if (v.placeId == null && v.durMs < UNKNOWN_MIN) return null
         // если пребывание началось в полночь — ищем настоящее начало во вчерашнем дне
         var since = v.start

@@ -69,7 +69,7 @@ fun TodayScreen() {
     ) {
         ScreenTitle(
             Fmt.dayTitle(date),
-            "Сейчас: " + (here?.let { "${it.name} с ${Fmt.time(it.since)}" } ?: modeText(mode))
+            "Сейчас: " + (here?.let { "${it.name} с ${Fmt.time(it.since)} · " } ?: "") + modeText(mode, self = true)
         )
 
         UpdateBanner()
@@ -258,11 +258,12 @@ private fun Warnings(running: Boolean) {
     }
 }
 
-fun modeText(m: Mode) = when (m) {
-    Mode.WALK -> "идёт пешком"
-    Mode.VEHICLE -> "едет в транспорте"
+/** Движение: про других — «идёт», про себя (self) — «идёшь». */
+fun modeText(m: Mode, self: Boolean = false) = when (m) {
+    Mode.WALK -> if (self) "идёшь пешком" else "идёт пешком"
+    Mode.VEHICLE -> if (self) "едешь в транспорте" else "едет в транспорте"
     Mode.BIKE -> "на велосипеде"
-    Mode.STILL -> "на месте"
+    Mode.STILL -> if (self) "не двигаешься" else "не двигается"
 }
 
 fun modeText(name: String) = runCatching { modeText(Mode.valueOf(name)) }.getOrDefault("")

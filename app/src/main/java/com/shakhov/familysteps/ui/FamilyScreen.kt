@@ -122,7 +122,8 @@ private fun MemberCard(m: Member, today: String, tick: Int, onClick: () -> Unit)
         }
         val now = when {
             !isToday -> "сегодня данных ещё нет"
-            m.place != null -> "сейчас: ${m.place}" + if (m.placeSince > 0) " с ${Fmt.time(m.placeSince)}" else ""
+            m.place != null -> "сейчас: ${m.place}" + (if (m.placeSince > 0) " с ${Fmt.time(m.placeSince)}" else "") +
+                modeText(m.mode).let { if (it.isNotEmpty()) " · $it" else "" }
             else -> modeText(m.mode)
         }
         Hint("$now · обновлено ${Fmt.ago(m.updatedAt).also { tick.hashCode() }}")

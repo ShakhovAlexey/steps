@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (Prefs.setupDone(this)) {
-            TrackerService.start(this)
+            TrackerService.start(this, sampleNow = true)
             lifecycleScope.launch { runCatching { FamilySync.push(this@MainActivity) } }
             lifecycleScope.launch { runCatching { FamilySync.syncPlaces(this@MainActivity) } }
             lifecycleScope.launch { runCatching { com.shakhov.familysteps.data.BandSleep.sync(this@MainActivity) } }
