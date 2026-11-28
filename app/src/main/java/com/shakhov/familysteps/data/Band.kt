@@ -125,6 +125,37 @@ object Band {
         return found
     }
 
+    /** Что лежит в Health Connect за двое суток: по типу и источнику (для проверки, почему нет сна). */
+    suspend fun diagnose(c: Context): String {
+        if (!available(c)) return "Health Connect недоступен на этом телефоне."
+        val g = grantedSet(c)
+        val client = HealthConnectClient.getOrCreate(c)
+        val now = Instant.now(); val from = now.minusSeconds(48 * 3600)
+        val sb = StringBuilder()
+        sb.append("Доступ: шаги ${if (STEPS in g) "да" else "нет"}, сон ${if (SLEEP in g) "да" else "нет"}, пульс ${if (HEART in g) "да" else "нет"}\n\n")
+        suspend fun <T : Record> line(name: String, type: KClass<T>, perm: String, extra: (T) -> String) {
+            if (perm !in g) { sb.append("$name: нет доступа\n"); return }
+            val all = runCatching {
+                val out = mutableListOf<T>(); var token: String? = null
+                do {
+                    val r = client.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(from, now), pageToken = token))
+                    out += r.records; token = r.pageToken
+                } while (token != null)
+                out
+            }.getOrElse { sb.append("$name: ошибка ${it.message}\n"); return }
+            if (all.isEmpty()) { sb.append("$name: записей нет\n"); return }
+            all.groupBy { it.metadata.dataOrigin.packageName }.forEach { (pkg, list) ->
+                sb.append("$name: ${list.size} от $pkg${if (list.any { fromWatch(it) }) " (часы ✓)" else ""}\n")
+                list.takeLast(2).forEach { sb.append("   ${extra(it)}\n") }
+            }
+        }
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.systemDefault())
+        line("Сон", SleepSessionRecord::class, SLEEP) { "${fmt.format(it.startTime)} – ${fmt.format(it.endTime)}, фаз ${it.stages.size}" }
+        line("Шаги", StepsRecord::class, STEPS) { "${fmt.format(it.startTime)} – ${fmt.format(it.endTime)}: ${it.count}" }
+        line("Пульс", HeartRateRecord::class, HEART) { "${fmt.format(it.startTime)}: ${it.samples.size} замеров" }
+        return sb.toString().trim()
+    }
+
     /** Обнулить корзины, где часы не мерили пульс (±35 минут) — значит, их не было на руке. */
     fun maskByWorn(q: Map<String, IntArray>, hrTimes: List<Instant>, zone: ZoneId) {
         val worn = q.mapValues { BooleanArray(96) }

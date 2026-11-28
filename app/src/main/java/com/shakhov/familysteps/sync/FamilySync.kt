@@ -108,7 +108,8 @@ object FamilySync {
                 "vehKm" to d.vehM / 1000.0,
                 "bikeMin" to d.bikeSec / 60,
                 "bikeKm" to d.bikeM / 1000.0,
-                "sleepMin" to d.sleepMin(),
+                "sleepMin" to (d.sleepMin().takeIf { it > 0 }
+                    ?: com.shakhov.familysteps.data.SleepEstimate.forDay(c, today)?.let { (it.end - it.start) / 60_000 } ?: 0L),
                 "mode" to Tracker.mode.value.name,
                 "updatedAt" to System.currentTimeMillis(),
                 "place" to Presence.current(c)?.name,

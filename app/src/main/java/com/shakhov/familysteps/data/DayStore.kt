@@ -27,6 +27,10 @@ class Visit(
     val durMs get() = end - start
 }
 
+/** Больше 2700 шагов за 15 минут (180 в минуту — бег) — это сбой датчика или часов, не шаги. */
+const val MAX_Q = 2700
+private fun ok(v: Int) = if (v > MAX_Q) 0 else v
+
 /** Данные одного дня. Почасовые корзины нужны для графика и деления «смена / дома». */
 class DayData(val date: String) {
     var steps = 0
@@ -51,22 +55,27 @@ class DayData(val date: String) {
         var tot = 0
         for (h in 0 until 24) {
             var s = 0
-            for (k in 0 until 4) { val q = h * 4 + k; s += maxOf(qPhone[q], qWatch[q]) }
+            for (k in 0 until 4) { val q = h * 4 + k; s += maxOf(ok(qPhone[q]), ok(qWatch[q])) }
             hSteps[h] = s; tot += s
         }
         steps = tot
     }
 
-    private fun watchWins(q: Int) = qWatch[q] > 0 && qWatch[q] >= qPhone[q]
+    private fun watchWins(q: Int) = ok(qWatch[q]) > 0 && ok(qWatch[q]) >= ok(qPhone[q])
 
-    fun hasWatch() = qWatch.any { it > 0 }
-    fun watchSteps() = (0 until 96).sumOf { if (watchWins(it)) qWatch[it] else 0 }
-    fun phoneSteps() = (0 until 96).sumOf { if (watchWins(it)) 0 else qPhone[it] }
+    fun hasWatch() = qWatch.any { ok(it) > 0 }
+    fun watchSteps() = (0 until 96).sumOf { if (watchWins(it)) ok(qWatch[it]) else 0 }
+    fun phoneSteps() = (0 until 96).sumOf { if (watchWins(it)) 0 else ok(qPhone[it]) }
+
+    /** Шаги, отброшенные как сбой (больше, чем человек может пройти за 15 минут). */
+    fun rejectedSteps() = (0 until 96).sumOf { q ->
+        maxOf(if (qPhone[q] > MAX_Q) qPhone[q] else 0, if (qWatch[q] > MAX_Q) qWatch[q] else 0)
+    }
 
     /** Часы, где считали в основном часы (для значков на графике). */
     fun watchHours() = BooleanArray(24) { h ->
         var w = 0; var p = 0
-        for (k in 0 until 4) { val q = h * 4 + k; if (watchWins(q)) w += qWatch[q] else p += qPhone[q] }
+        for (k in 0 until 4) { val q = h * 4 + k; if (watchWins(q)) w += ok(qWatch[q]) else p += ok(qPhone[q]) }
         w > 0 && w >= p
     }
 
@@ -139,7 +148,10 @@ class DayData(val date: String) {
             sleepBand = o.optBoolean("sleepBand")
             val qp = o.optJSONArray("qP")
             if (qp != null) for (i in 0 until minOf(96, qp.length())) qPhone[i] = qp.optInt(i)
-            else for (h in 0 until 24) qPhone[h * 4] = hSteps[h]   // старый формат: час целиком в первую четверть
+            else for (h in 0 until 24) for (k in 0 until 4) {
+                // старый формат: час поровну на четыре четверти
+                qPhone[h * 4 + k] = hSteps[h] / 4 + if (k == 0) hSteps[h] % 4 else 0
+            }
             o.optJSONArray("qW")?.let { a -> for (i in 0 until minOf(96, a.length())) qWatch[i] = a.optInt(i) }
             o.optJSONArray("hr")?.let { a -> if (a.length() >= 4) hr = Hr(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3)) }
             o.optJSONArray("visits")?.let { a ->
@@ -171,7 +183,7 @@ object DayStore {
     @Synchronized
     fun get(c: Context, date: String): DayData = cache.getOrPut(date) {
         val f = File(dir(c), "$date.json")
-        if (f.exists()) runCatching { DayData.fromJson(JSONObject(f.readText())) }.getOrNull() ?: DayData(date)
+        if (f.exists()) runCatching { DayData.fromJson(JSONObject(f.readText())).also { it.recompute() } }.getOrNull() ?: DayData(date)
         else DayData(date)
     }
 

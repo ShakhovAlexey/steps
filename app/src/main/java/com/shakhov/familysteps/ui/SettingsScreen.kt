@@ -118,6 +118,29 @@ fun SettingsScreen() {
 
         PermissionsBlock()
 
+        var diag by remember { mutableStateOf<String?>(null) }
+        Section {
+            NavRow("Проверить часы", "что Mi Fitness передаёт в Health Connect") {
+                diag = "Проверяю…"
+                scope.launch { diag = runCatching { com.shakhov.familysteps.data.Band.diagnose(c) }.getOrElse { "Ошибка: ${it.message}" } }
+            }
+        }
+        diag?.let { text ->
+            AlertDialog(
+                onDismissRequest = { diag = null },
+                title = { Text("Часы → Health Connect") },
+                text = { Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.verticalScroll(rememberScrollState())) },
+                confirmButton = { TextButton(onClick = { diag = null }) { Text("Закрыть") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        c.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("diag", text))
+                        android.widget.Toast.makeText(c, "Скопировано", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Скопировать") }
+                }
+            )
+        }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             Hint("Версия ${BuildConfigInfo.version(c)}")
             TextButton(onClick = {

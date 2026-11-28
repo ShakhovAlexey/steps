@@ -157,7 +157,7 @@ private fun MemberDetail(fid: String, m: Member, onBack: () -> Unit) {
                 }
                 list.firstOrNull { it.date == DayStore.today() }?.let { d ->
                     Section("Сегодня по часам") { HourBars(d.hSteps) }
-                    DayStats(d, 72)
+                    DayStats(d, 72, local = false)
                 }
                 if (m.date == DayStore.today() && m.places.isNotEmpty()) Section("Места сегодня") {
                     m.places.forEach { (n, min) -> StatRow(n, Fmt.durMin(min)) }

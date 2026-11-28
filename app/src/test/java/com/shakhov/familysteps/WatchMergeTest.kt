@@ -30,12 +30,12 @@ class WatchMergeTest {
 
     @Test fun mergeTakesLargerNeverSum() {
         val d = DayData("2026-11-28")
-        d.qPhone[8 * 4] = 3000            // на работе, только телефон
+        d.qPhone[8 * 4] = 2000            // на работе, только телефон
         d.qPhone[18 * 4] = 200; d.qWatch[18 * 4] = 900   // дома: телефон лежит, часы на руке
         d.qPhone[19 * 4] = 500; d.qWatch[19 * 4] = 480   // телефон в кармане и часы
         d.recompute()
-        assertEquals(3000 + 900 + 500, d.steps)
-        assertEquals(900, d.watchSteps()); assertEquals(3500, d.phoneSteps())
+        assertEquals(2000 + 900 + 500, d.steps)
+        assertEquals(900, d.watchSteps()); assertEquals(2500, d.phoneSteps())
         assertTrue(d.watchHours()[18]); assertFalse(d.watchHours()[8]); assertFalse(d.watchHours()[19])
     }
 }
@@ -52,5 +52,25 @@ class WornMaskTest {
         val a = q.getValue("2026-11-28")
         assertEquals(1000, a.sum())
         assertEquals(0, (2 * 4 until 6 * 4).sumOf { a[it] })
+    }
+}
+
+class SpikeFilterTest {
+    @Test fun watchSpikeIsDropped() {
+        val d = DayData("2026-11-28")
+        d.qPhone[5 * 4] = 120
+        d.qWatch[5 * 4] = 7400; d.qWatch[5 * 4 + 1] = 7400   // сбой: 29 тыс. за час
+        d.qWatch[18 * 4] = 900                                // нормальная прогулка
+        d.recompute()
+        assertEquals(120 + 900, d.steps)
+        assertEquals(14800, d.rejectedSteps())
+        assertEquals(900, d.watchSteps())
+    }
+
+    @Test fun runningIsKept() {
+        val d = DayData("2026-11-28")
+        d.qWatch[7 * 4] = 2600   // бег ~175 шагов/мин — оставляем
+        d.recompute()
+        assertEquals(2600, d.steps); assertEquals(0, d.rejectedSteps())
     }
 }

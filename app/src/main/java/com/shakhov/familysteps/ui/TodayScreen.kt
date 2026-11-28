@@ -36,6 +36,7 @@ import com.shakhov.familysteps.data.Place
 import com.shakhov.familysteps.data.Visit
 import com.shakhov.familysteps.data.Work
 import com.shakhov.familysteps.data.Plan
+import com.shakhov.familysteps.data.SleepEstimate
 import com.shakhov.familysteps.update.Updater
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -102,7 +103,10 @@ fun TodayScreen() {
 }
 
 @Composable
-fun DayStats(d: DayData, stride: Int) {
+fun DayStats(d: DayData, stride: Int, local: Boolean = true) {
+    val c = LocalContext.current
+    // нет сна ни с часов, ни от Google — оценка по тишине шагов дома
+    val est = remember(d.date, d.steps) { if (local && d.sleep.isEmpty()) SleepEstimate.forDay(c, d.date) else null }
     Section {
         StatRow("Пешком", Fmt.km(d.walkKm(stride)), if (d.walkSec > 0) Fmt.dur(d.walkSec) else null)
         StatRow(
@@ -113,11 +117,13 @@ fun DayStats(d: DayData, stride: Int) {
         if (d.bikeSec > 60) StatRow("Велосипед", Fmt.dur(d.bikeSec), Fmt.km(d.bikeM / 1000))
         val sl = d.sleepMin()
         val r = d.sleepRange()
-        StatRow(
-            if (d.sleepBand) "Сон ⌚" else "Сон",
-            if (sl > 0) Fmt.durMin(sl) else "—",
-            if (r != null) "${Fmt.time(r.start)} – ${Fmt.time(r.end)}" else null
-        )
+        when {
+            sl > 0 -> StatRow(if (d.sleepBand) "Сон ⌚" else "Сон", Fmt.durMin(sl),
+                r?.let { "${Fmt.time(it.start)} – ${Fmt.time(it.end)}" })
+            est != null -> StatRow("Сон", "≈ " + Fmt.dur((est.end - est.start) / 1000),
+                "${Fmt.time(est.start)} – ${Fmt.time(est.end)} · оценка по телефону")
+            else -> StatRow("Сон", "—")
+        }
         d.hr?.let { h ->
             StatRow(
                 "Пульс ⌚", "${h.avg} уд/мин",
@@ -133,6 +139,7 @@ fun WatchInfo(d: DayData, today: Boolean) {
     if (d.hasWatch()) {
         Hint("⌚ с часов ${Fmt.steps(d.watchSteps())} · 📱 с телефона ${Fmt.steps(d.phoneSteps())}")
         Hint("Точка под столбиком — час, когда считали часы.")
+        if (d.rejectedSteps() > 0) Hint("Отброшено ${Fmt.steps(d.rejectedSteps())} шагов — сбой: столько за 15 минут не пройти.")
     } else if (d.steps > 0) {
         Hint(if (today) "📱 Шаги с телефона. Данные с часов придут после синхронизации Mi Fitness."
              else "📱 Шаги с телефона — часы не были надеты.")

@@ -23,6 +23,22 @@ import com.shakhov.familysteps.data.DayStore
 import com.shakhov.familysteps.data.Prefs
 import com.shakhov.familysteps.data.Shifts
 import com.shakhov.familysteps.data.Weekly
+import com.shakhov.familysteps.data.DayData
+import com.shakhov.familysteps.data.Work
+import com.shakhov.familysteps.data.SleepEstimate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableLongStateOf
@@ -38,7 +54,8 @@ fun HistoryScreen() {
         DayDetail(sel) { open = null }
         return
     }
-    val days = remember { DayStore.recent(c, 30) }
+    // дни до установки приложения не показываем
+    val days = remember { DayStore.recent(c, 30).dropLastWhile { it.steps == 0 && it.visits.isEmpty() } }
     val goal = Prefs.goal(c)
     val stride = Prefs.strideCm(c)
     Column(
@@ -47,19 +64,98 @@ fun HistoryScreen() {
     ) {
         ScreenTitle("История")
         WeekSummary(goal)
-        Section("По дням") {
-            days.forEach { d ->
-                Column(Modifier.clickable { open = d.date }) {
-                    StatRow(Fmt.dayTitle(d.date), Fmt.steps(d.steps),
-                        buildString {
-                            append(Fmt.km(d.walkKm(stride)))
-                            if (d.vehSec > 60) append(" · транспорт ${Fmt.dur(d.vehSec)}")
-                            if (d.sleepMin() > 0) append(" · сон ${Fmt.durMin(d.sleepMin())}")
-                        })
+        DayList(days, goal, stride) { open = it }
+    }
+}
+
+/** Список дней по неделям: дата, шаги, полоска до цели, короткие пометки. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayList(days: List<DayData>, goal: Int, stride: Int, onOpen: (String) -> Unit) {
+    val c = LocalContext.current
+    val thisWeek = Weekly.weekStart(0)
+    days.groupBy { LocalDate.parse(it.date).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+        .forEach { (week, list) ->
+            val counted = list.filter { it.steps > 0 }
+            val avg = if (counted.isEmpty()) 0 else counted.sumOf { it.steps } / counted.size
+            val title = when (week) {
+                thisWeek -> "Эта неделя"
+                thisWeek.minusWeeks(1) -> "Прошлая неделя"
+                else -> "${Fmt.dayShortDate(week.toString())} – ${Fmt.dayShortDate(week.plusDays(6).toString())}"
+            }
+            Section(title + if (avg > 0) " · в среднем ${Fmt.steps(avg)}" else "") {
+                list.forEachIndexed { i, d ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    DayRow(d, goal, stride, c) { onOpen(d.date) }
                 }
             }
         }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayRow(d: DayData, goal: Int, stride: Int, c: android.content.Context, onClick: () -> Unit) {
+    val date = LocalDate.parse(d.date)
+    val today = d.date == DayStore.today()
+    val work = remember(d.date) { Work.sessions(c, d.date, d.date).sumOf { it.hours } }
+    val sleepMin = remember(d.date, d.steps) {
+        d.sleepMin().takeIf { it > 0 } ?: SleepEstimate.forDay(c, d.date)?.let { (it.end - it.start) / 60_000 } ?: 0L
     }
+    val reached = d.steps >= goal
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // дата
+        Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "${date.dayOfMonth}", style = MaterialTheme.typography.titleLarge,
+                color = if (today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                if (today) "сег." else Fmt.dayShort(d.date), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (d.steps > 0) Fmt.steps(d.steps) else "нет данных",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    color = if (d.steps > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (reached) Text("✓ цель", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            LinearProgressIndicator(
+                progress = { (d.steps / goal.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(4.dp),
+                color = if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                drawStopIndicator = {}
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (d.steps > 0) Tag("пешком ${Fmt.km(d.walkKm(stride))}")
+                if (d.vehSec > 60) Tag("транспорт ${Fmt.dur(d.vehSec)}")
+                if (work > 0) Tag("смена $work ч")
+                if (sleepMin > 0) Tag("сон ${Fmt.durMin(sleepMin)}")
+            }
+        }
+        Text("›", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Tag(text: String) {
+    Text(
+        text,
+        Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1
+    )
 }
 
 @Composable
