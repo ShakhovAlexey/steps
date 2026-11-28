@@ -77,7 +77,8 @@ private fun DayDetail(date: String, onBack: () -> Unit) {
         PlacesBlock(d, null)
         if (Prefs.shiftsEnabled(c)) ShiftBlock(date, d, 0)
         Section("По часам") {
-            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
+            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null, watch = d.watchHours())
+            WatchInfo(d, today = date == com.shakhov.familysteps.data.DayStore.today())
         }
     }
 }

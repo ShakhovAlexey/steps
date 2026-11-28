@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.tasks.await
 import com.google.android.gms.location.CurrentLocationRequest
-import com.shakhov.familysteps.data.BandSleep
+import com.shakhov.familysteps.data.Band
 import com.shakhov.familysteps.data.Work
 import com.shakhov.familysteps.widget.StepsWidget
 
@@ -192,10 +192,10 @@ class TrackerService : Service(), SensorEventListener {
             .coerceIn(0, 6 * 3600_000L)
         val at = now - ageMs
         val date = DayStore.dateOf(at)
-        val hour = DayStore.hourOf(at)
+        val q = DayStore.quarterOf(at)
         DayStore.edit(this, date) { d ->
-            d.steps += delta.toInt()
-            d.hSteps[hour] += delta.toInt()
+            d.qPhone[q] += delta.toInt()
+            d.recompute()
         }
         dirty = true
     }
@@ -277,9 +277,9 @@ class TrackerService : Service(), SensorEventListener {
         updateNotification()
         StepsWidget.update(this)
         val t = System.currentTimeMillis()
-        if (t - lastBand > 60 * 60_000) {
+        if (t - lastBand > 15 * 60_000) {
             lastBand = t
-            scope.launch { runCatching { BandSleep.sync(this@TrackerService) } }
+            scope.launch { runCatching { Band.sync(this@TrackerService) } }
         }
         val now = System.currentTimeMillis()
         if (dirty && now - lastSync > 5 * 60_000) {

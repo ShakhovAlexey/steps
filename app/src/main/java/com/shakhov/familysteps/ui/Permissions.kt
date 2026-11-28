@@ -27,7 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.shakhov.familysteps.tracking.Tracker
-import com.shakhov.familysteps.data.BandSleep
+import com.shakhov.familysteps.data.Band
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import com.shakhov.familysteps.tracking.TrackerService
@@ -115,26 +115,26 @@ private fun PermRow(title: String, sub: String, ok: Boolean?, onClick: () -> Uni
     }
 }
 
-/** Сон из браслета: Mi Fitness → Health Connect → «Шаги». */
+/** Часы: Mi Fitness → Health Connect → «Шаги» (шаги, сон, пульс). */
 @Composable
-private fun BandRow() {
+fun BandRow() {
     val c = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var granted by remember { mutableStateOf<Boolean?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
-    androidx.compose.runtime.LaunchedEffect(refresh) { granted = BandSleep.granted(c) }
+    androidx.compose.runtime.LaunchedEffect(refresh) { granted = Band.granted(c) }
     val launcher = rememberLauncherForActivityResult(
         androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
-    ) { refresh++; scope.launch { runCatching { BandSleep.sync(c) } } }
-    val status = BandSleep.status(c)
+    ) { refresh++; scope.launch { runCatching { Band.sync(c) } } }
+    val status = Band.status(c)
     when {
         status == androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE ->
-            PermRow("Сон из браслета", "Mi Fitness → Health Connect", granted == true) {
-                launcher.launch(BandSleep.PERMISSIONS)
+            PermRow("Часы: шаги, сон, пульс", "Mi Fitness → Health Connect", granted == true) {
+                launcher.launch(Band.PERMISSIONS)
             }
         status == androidx.health.connect.client.HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
-            PermRow("Сон из браслета", "нужно обновить Health Connect", false) {
+            PermRow("Часы: шаги, сон, пульс", "нужно обновить Health Connect", false) {
                 runCatching {
                     c.startActivity(Intent(Intent.ACTION_VIEW,
                         Uri.parse("market://details?id=com.google.android.apps.healthdata")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

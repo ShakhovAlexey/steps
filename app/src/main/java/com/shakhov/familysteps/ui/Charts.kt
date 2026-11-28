@@ -43,7 +43,7 @@ fun Ring(progress: Float, size: Dp, content: @Composable () -> Unit) {
 
 /** Почасовые столбики. Рабочие часы — другим цветом. */
 @Composable
-fun HourBars(values: IntArray, work: BooleanArray? = null, modifier: Modifier = Modifier) {
+fun HourBars(values: IntArray, work: BooleanArray? = null, modifier: Modifier = Modifier, watch: BooleanArray? = null) {
     val base = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
     Column(modifier) {
@@ -60,6 +60,17 @@ fun HourBars(values: IntArray, work: BooleanArray? = null, modifier: Modifier = 
                 if (h > 0) {
                     val c = if (work != null && work[i]) WorkColor else base
                     drawRoundRect(c, Offset(x, size.height - h), Size(bw, h), CornerRadius(3.dp.toPx()))
+                }
+            }
+        }
+        if (watch != null && watch.any { it }) {
+            val dot = MaterialTheme.colorScheme.tertiary
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                val n = 24
+                val gap = 3.dp.toPx()
+                val bw = (size.width - gap * (n - 1)) / n
+                for (i in 0 until n) if (watch[i]) {
+                    drawCircle(dot, 2.5.dp.toPx(), Offset(i * (bw + gap) + bw / 2, size.height / 2))
                 }
             }
         }

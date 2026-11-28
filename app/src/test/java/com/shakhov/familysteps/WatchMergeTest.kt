@@ -1,0 +1,41 @@
+package com.shakhov.familysteps
+
+import com.shakhov.familysteps.data.Band
+import com.shakhov.familysteps.data.DayData
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class WatchMergeTest {
+    private val zone = ZoneId.of("Asia/Jerusalem")
+    private fun at(h: Int, m: Int) = ZonedDateTime.of(2026, 11, 28, h, m, 0, 0, zone).toInstant()
+
+    @Test fun spreadSplitsHourIntoQuarters() {
+        val q = mapOf("2026-11-28" to IntArray(96))
+        Band.spread(at(18, 0), at(19, 0), 1000, zone, q)
+        val a = q.getValue("2026-11-28")
+        assertEquals(1000, a.sum())
+        assertEquals(250, a[18 * 4]); assertEquals(250, a[18 * 4 + 3])
+    }
+
+    @Test fun spreadAcrossMidnight() {
+        val q = mapOf("2026-11-28" to IntArray(96), "2026-11-29" to IntArray(96))
+        Band.spread(at(23, 30), at(23, 30).plusSeconds(3600), 600, zone, q)
+        assertEquals(300, q.getValue("2026-11-28").sum())
+        assertEquals(300, q.getValue("2026-11-29").sum())
+    }
+
+    @Test fun mergeTakesLargerNeverSum() {
+        val d = DayData("2026-11-28")
+        d.qPhone[8 * 4] = 3000            // на работе, только телефон
+        d.qPhone[18 * 4] = 200; d.qWatch[18 * 4] = 900   // дома: телефон лежит, часы на руке
+        d.qPhone[19 * 4] = 500; d.qWatch[19 * 4] = 480   // телефон в кармане и часы
+        d.recompute()
+        assertEquals(3000 + 900 + 500, d.steps)
+        assertEquals(900, d.watchSteps()); assertEquals(3500, d.phoneSteps())
+        assertTrue(d.watchHours()[18]); assertFalse(d.watchHours()[8]); assertFalse(d.watchHours()[19])
+    }
+}

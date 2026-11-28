@@ -10,6 +10,9 @@ import java.time.ZoneId
 
 data class Seg(val start: Long, val end: Long)
 
+/** Пульс за день с часов. rest = 0, если часы не дали пульс покоя. */
+data class Hr(val avg: Int, val min: Int, val max: Int, val rest: Int)
+
 /** Пребывание в месте. placeId = null — неизвестное место (имя из карты). */
 class Visit(
     var placeId: String?,
@@ -28,6 +31,10 @@ class Visit(
 class DayData(val date: String) {
     var steps = 0
     val hSteps = IntArray(24)
+    /** Шаги по 15 минут: телефон и часы отдельно. Итог — больший из двух, не сумма. */
+    val qPhone = IntArray(96)
+    val qWatch = IntArray(96)
+    var hr: Hr? = null
     var walkSec = 0L
     var vehSec = 0L
     var vehM = 0.0
@@ -38,6 +45,30 @@ class DayData(val date: String) {
     /** true — сон пришёл из браслета, оценку телефона не смешиваем. */
     var sleepBand = false
     val visits = mutableListOf<Visit>()
+
+    /** Пересчитать шаги дня из 15-минутных корзин: в каждой берём больший источник. */
+    fun recompute() {
+        var tot = 0
+        for (h in 0 until 24) {
+            var s = 0
+            for (k in 0 until 4) { val q = h * 4 + k; s += maxOf(qPhone[q], qWatch[q]) }
+            hSteps[h] = s; tot += s
+        }
+        steps = tot
+    }
+
+    private fun watchWins(q: Int) = qWatch[q] > 0 && qWatch[q] >= qPhone[q]
+
+    fun hasWatch() = qWatch.any { it > 0 }
+    fun watchSteps() = (0 until 96).sumOf { if (watchWins(it)) qWatch[it] else 0 }
+    fun phoneSteps() = (0 until 96).sumOf { if (watchWins(it)) 0 else qPhone[it] }
+
+    /** Часы, где считали в основном часы (для значков на графике). */
+    fun watchHours() = BooleanArray(24) { h ->
+        var w = 0; var p = 0
+        for (k in 0 until 4) { val q = h * 4 + k; if (watchWins(q)) w += qWatch[q] else p += qPhone[q] }
+        w > 0 && w >= p
+    }
 
     /** Время по местам за день: имя → мс. Неизвестные короче 15 мин не считаем. */
     fun placeTimes(): List<Pair<String, Long>> {
@@ -83,6 +114,8 @@ class DayData(val date: String) {
         put("hVehM", JSONArray(hVehM.toList()))
         put("sleep", JSONArray(sleep.map { JSONArray(listOf(it.start, it.end)) }))
         put("sleepBand", sleepBand)
+        put("qP", JSONArray(qPhone.toList())); put("qW", JSONArray(qWatch.toList()))
+        hr?.let { put("hr", JSONArray(listOf(it.avg, it.min, it.max, it.rest))) }
         put("visits", JSONArray(visits.map { v ->
             JSONObject().apply {
                 put("id", v.placeId ?: JSONObject.NULL); put("name", v.name); put("lat", v.lat); put("lon", v.lon)
@@ -104,6 +137,11 @@ class DayData(val date: String) {
                 }
             }
             sleepBand = o.optBoolean("sleepBand")
+            val qp = o.optJSONArray("qP")
+            if (qp != null) for (i in 0 until minOf(96, qp.length())) qPhone[i] = qp.optInt(i)
+            else for (h in 0 until 24) qPhone[h * 4] = hSteps[h]   // старый формат: час целиком в первую четверть
+            o.optJSONArray("qW")?.let { a -> for (i in 0 until minOf(96, a.length())) qWatch[i] = a.optInt(i) }
+            o.optJSONArray("hr")?.let { a -> if (a.length() >= 4) hr = Hr(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3)) }
             o.optJSONArray("visits")?.let { a ->
                 for (i in 0 until a.length()) {
                     val v = a.getJSONObject(i)
@@ -126,6 +164,7 @@ object DayStore {
     fun today(): String = LocalDate.now().toString()
     fun dateOf(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().toString()
     fun hourOf(ms: Long): Int = Instant.ofEpochMilli(ms).atZone(zone).hour
+    fun quarterOf(ms: Long): Int = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 4 + it.minute / 15 }
 
     private fun dir(c: Context) = File(c.filesDir, "days").apply { mkdirs() }
 
@@ -159,6 +198,14 @@ object DayStore {
     /** Последние n дней, от сегодняшнего назад. */
     fun recent(c: Context, n: Int): List<DayData> =
         (0 until n).map { get(c, LocalDate.now().minusDays(it.toLong()).toString()) }
+
+    /** Шаги и пульс с часов за день: заменяют прошлые данные часов, телефонные не трогаем. */
+    fun setWatch(c: Context, date: String, q: IntArray, hr: Hr?) {
+        edit(c, date) { d ->
+            q.copyInto(d.qWatch); d.hr = hr; d.recompute()
+        }
+        save(c, date)
+    }
 
     /** Сон из браслета: заменяет оценку телефона за этот день. */
     fun setBandSleep(c: Context, date: String, segs: List<Seg>) {

@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             TrackerService.start(this, sampleNow = true)
             lifecycleScope.launch { runCatching { FamilySync.push(this@MainActivity) } }
             lifecycleScope.launch { runCatching { FamilySync.syncPlaces(this@MainActivity) } }
-            lifecycleScope.launch { runCatching { com.shakhov.familysteps.data.BandSleep.sync(this@MainActivity) } }
+            lifecycleScope.launch { runCatching { com.shakhov.familysteps.data.Band.sync(this@MainActivity) } }
             lifecycleScope.launch { com.shakhov.familysteps.update.Updater.check(this@MainActivity) }
         }
     }

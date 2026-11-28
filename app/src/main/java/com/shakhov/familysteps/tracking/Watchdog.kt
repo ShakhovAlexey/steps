@@ -18,7 +18,7 @@ class Watchdog(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         if (!Tracker.running.value) TrackerService.start(c)
         runCatching { FamilySync.push(c) }
         runCatching { FamilySync.syncPlaces(c) }
-        runCatching { com.shakhov.familysteps.data.BandSleep.sync(c) }
+        runCatching { com.shakhov.familysteps.data.Band.sync(c) }
         Notifier.maybeWeekly(c)
         // обновление: сообщаем один раз на версию
         runCatching {

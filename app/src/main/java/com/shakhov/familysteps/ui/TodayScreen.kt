@@ -74,6 +74,7 @@ fun TodayScreen() {
 
         UpdateBanner()
         Warnings(running)
+        BandPrompt(tick)
 
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val goal = Prefs.goal(c)
@@ -94,7 +95,8 @@ fun TodayScreen() {
         if (Prefs.shiftsEnabled(c)) ShiftBlock(date, d, tick)
 
         Section("По часам") {
-            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null)
+            HourBars(d.hSteps.copyOf(), if (Prefs.shiftsEnabled(c)) Shifts.workMask(c, date) else null, watch = d.watchHours())
+            WatchInfo(d, today = true)
         }
     }
 }
@@ -112,11 +114,39 @@ fun DayStats(d: DayData, stride: Int) {
         val sl = d.sleepMin()
         val r = d.sleepRange()
         StatRow(
-            "Сон",
+            if (d.sleepBand) "Сон ⌚" else "Сон",
             if (sl > 0) Fmt.durMin(sl) else "—",
             if (r != null) "${Fmt.time(r.start)} – ${Fmt.time(r.end)}" else null
         )
+        d.hr?.let { h ->
+            StatRow(
+                "Пульс ⌚", "${h.avg} уд/мин",
+                "от ${h.min} до ${h.max}" + (if (h.rest > 0) " · в покое ${h.rest}" else "")
+            )
+        }
     }
+}
+
+/** Откуда шаги: часы или телефон. */
+@Composable
+fun WatchInfo(d: DayData, today: Boolean) {
+    if (d.hasWatch()) {
+        Hint("⌚ с часов ${Fmt.steps(d.watchSteps())} · 📱 с телефона ${Fmt.steps(d.phoneSteps())}")
+        Hint("Точка под столбиком — час, когда считали часы.")
+    } else if (d.steps > 0) {
+        Hint(if (today) "📱 Шаги с телефона. Данные с часов придут после синхронизации Mi Fitness."
+             else "📱 Шаги с телефона — часы не были надеты.")
+    }
+}
+
+/** Просьба дать доступ к часам, пока его нет. */
+@Composable
+private fun BandPrompt(tick: Int) {
+    val c = LocalContext.current
+    if (!com.shakhov.familysteps.data.Band.available(c)) return
+    var ok by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(tick / 15) { ok = com.shakhov.familysteps.data.Band.granted(c) }
+    if (ok == false) Section { BandRow() }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
