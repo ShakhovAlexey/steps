@@ -39,3 +39,18 @@ class WatchMergeTest {
         assertTrue(d.watchHours()[18]); assertFalse(d.watchHours()[8]); assertFalse(d.watchHours()[19])
     }
 }
+
+class WornMaskTest {
+    private val zone = ZoneId.of("Asia/Jerusalem")
+    private fun at(h: Int, m: Int) = ZonedDateTime.of(2026, 11, 28, h, m, 0, 0, zone).toInstant()
+
+    @Test fun stepsWithoutPulseAreDropped() {
+        val q = mapOf("2026-11-28" to IntArray(96))
+        Band.spread(at(2, 0), at(6, 0), 8000, zone, q)      // ночная смена: Mi Fitness считает телефон
+        Band.spread(at(18, 0), at(19, 0), 1000, zone, q)    // вечер: часы на руке
+        Band.maskByWorn(q, listOf(at(18, 10), at(18, 40)), zone)
+        val a = q.getValue("2026-11-28")
+        assertEquals(1000, a.sum())
+        assertEquals(0, (2 * 4 until 6 * 4).sumOf { a[it] })
+    }
+}

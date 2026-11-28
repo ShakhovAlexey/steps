@@ -83,7 +83,11 @@ object Band {
             val hr = if (HEART in g) readAll(client, HeartRateRecord::class, from, now) else emptyList()
             val rest = if (REST in g) readAll(client, RestingHeartRateRecord::class, from, now) else emptyList()
             val q = days.associate { it.toString() to IntArray(96) }
-            for (r in steps) spread(r.startTime, r.endTime, r.count, zone, q)
+            // шаги, которые Mi Fitness пишет с телефона, не нужны: свой датчик телефона у нас уже есть
+            for (r in steps) if (r.metadata.device?.type != Device.TYPE_PHONE) spread(r.startTime, r.endTime, r.count, zone, q)
+            // Mi Fitness без часов считает шаги телефона и пишет их под своим именем.
+            // Часы на руке = есть пульс. Оставляем шаги только там, где рядом был пульс.
+            maskByWorn(q, hr.flatMap { it.samples }.map { it.time }, zone)
             for (day in days) {
                 val date = day.toString()
                 val bpm = hr.flatMap { it.samples }
@@ -119,6 +123,24 @@ object Band {
             }
         }
         return found
+    }
+
+    /** Обнулить корзины, где часы не мерили пульс (±35 минут) — значит, их не было на руке. */
+    fun maskByWorn(q: Map<String, IntArray>, hrTimes: List<Instant>, zone: ZoneId) {
+        val worn = q.mapValues { BooleanArray(96) }
+        for (t in hrTimes) {
+            var x = t.minusSeconds(35 * 60)
+            val end = t.plusSeconds(35 * 60)
+            while (x <= end) {
+                val z = x.atZone(zone)
+                worn[z.toLocalDate().toString()]?.let { it[z.hour * 4 + z.minute / 15] = true }
+                x = x.plusSeconds(5 * 60)
+            }
+        }
+        for ((date, arr) in q) {
+            val w = worn.getValue(date)
+            for (i in 0 until 96) if (!w[i]) arr[i] = 0
+        }
     }
 
     /** Разложить запись шагов по 15-минутным корзинам пропорционально времени. */
